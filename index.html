@@ -1158,12 +1158,12 @@ function startTimer() {
     if (!p) return;
     if (document.visibilityState === 'visible') { const d = Math.min(5, (now - (S.lastTick || now)) / 1000); S.partTime[p.id] = (S.partTime[p.id] || 0) + d; }
     S.lastTick = now;
-    const elapsed = (now - S.secStart) / 1000, left = S.secDur - elapsed, t = $('#timer');
+    const elapsed = (now - S.secStart) / 1000, left = Math.min(S.secDur, S.secDur - elapsed), t = $('#timer');   // before the recording starts the clock stands at the full time
     const exam = S.mode === 'exam';
     t.firstChild.textContent = exam ? mmss(Math.max(0, left)) : mmss(elapsed);
     t.className = 'time' + (exam ? (left <= 60 ? ' danger' : left <= 300 ? ' warn' : '') : (left < 0 ? ' warn' : ''));
-    $('#timer-lbl').textContent = PLAN[curSkill()].label + (exam ? ' · left' : left < 0 ? ' · over the ' + Math.round(S.secDur / 60) + ' min' : ' · elapsed');
-    $('#prog-fill').style.width = Math.min(100, elapsed / S.secDur * 100) + '%';
+    $('#timer-lbl').textContent = PLAN[curSkill()].label + (exam && elapsed < 0 ? ' · starts in ' + Math.ceil(-elapsed) + ' s' : exam ? ' · left' : left < 0 ? ' · over the ' + Math.round(S.secDur / 60) + ' min' : ' · elapsed');
+    $('#prog-fill').style.width = Math.max(0, Math.min(100, elapsed / S.secDur * 100)) + '%';
     $('#mid-right').textContent = `${p.id} · ${mmss(S.partTime[p.id] || 0)} of ${p.min} min`;
     const pv = $('#ptimer-v'); if (pv) { pv.textContent = mmss(S.partTime[p.id] || 0); $('#ptimer').classList.toggle('over', (S.partTime[p.id] || 0) > p.min * 60); }
     const pt = $(`[data-pt="${p.id}"]`); if (pt) { pt.textContent = `${mmss(S.partTime[p.id] || 0)}/${p.min}′`; pt.parentElement.classList.toggle('over', (S.partTime[p.id] || 0) > p.min * 60); }
@@ -1850,7 +1850,7 @@ function liveSnap() {
   if (S.status !== 'running') return null;
   const run = S.phase === 'run', p = run ? curPart() : null;
   const stage = !S.liveId ? 'start' : LIVE.waiting ? 'wait' : run ? 'run' : 'intro';
-  return { stage, skill: curSkill() || '', part: p ? p.id : '', left: run && S.mode === 'exam' ? Math.round(S.secDur - (Date.now() - S.secStart) / 1000) : null };
+  return { stage, skill: curSkill() || '', part: p ? p.id : '', left: run && S.mode === 'exam' ? Math.round(Math.min(S.secDur, S.secDur - (Date.now() - S.secStart) / 1000)) : null };
 }
 async function liveSend(force) {
   if (!CONFIG.API_URL || !S.name) return;
@@ -1897,7 +1897,7 @@ async function liveCheckGate() {
   if (!r.openAt) { liveWaitScreen(true); LIVE.waitT = setTimeout(liveCheckGate, 5000 + Math.random() * 4000); return; }
   LIVE.waiting = false;
   if (!r.shared) { liveSend(true); return _liveRenderIntro(); }
-  const openAt = new Date(r.openAt).getTime() - LIVE.off, total = skillMinutes('listening') * 60;   // the clock runs from the teacher's Open, for everyone
+  const openAt = new Date(r.openAt).getTime() - LIVE.off + GD_LEAD, total = skillMinutes('listening') * 60;   // the clock runs from the teacher's Open, for everyone
   S.liveL = { shared: true, openAt }; S.phase = 'run'; S.secStart = openAt; S.secDur = total; S.pi = 0; S.lastTick = Date.now(); save();
   renderSection(); liveSend(true);
   if (Date.now() - openAt >= total * 1000) finishSection(true);
@@ -1920,7 +1920,7 @@ function liveEnsureCard() {
   card = document.createElement('div'); card.className = 'card'; card.id = 'live-card';
   card.innerHTML = `<div class="toolbar" style="margin:0 0 6px;align-items:flex-start"><div><h2 style="margin:0">Live class</h2><p class="sub" style="margin:4px 0 0">Where each student is now. The table updates every 10 seconds while this tab is open.</p></div>
       <div class="field" style="margin:0;min-width:200px"><label for="lv-code">Class</label><select id="lv-code" class="sel"></select></div></div>
-    <div class="lv-ctl"><label><input type="checkbox" id="lv-gate"> Listening waits until a teacher opens it</label><label><input type="checkbox" id="lv-shared"> Play the recordings in the classroom (no audio on students' devices)</label></div>
+    <div class="lv-ctl"><label><input type="checkbox" id="lv-gate"> Listening waits until a teacher opens it</label><label><input type="checkbox" id="lv-shared"> Play the recordings in the classroom (no audio on students' devices; the clock starts with the recording)</label></div>
     <div class="lv-ctl" style="margin-top:0"><button class="btn" id="lv-open">Open Listening</button><button class="btn ghost sm" id="lv-close" hidden>Close Listening again</button><button class="btn ghost sm" id="lv-refresh">↻ Refresh</button><span class="status" id="lv-status" hidden><span class="dot"></span><span></span></span></div>
     <div class="lv-player" id="lv-player" hidden></div>
     <div class="lv-sum" id="lv-sum"></div>
@@ -1945,11 +1945,11 @@ function liveFillCtl() {
   ['#lv-gate', '#lv-shared', '#lv-open'].forEach(s => { $(s).disabled = !has || LIVE.busy; });
   $('#lv-gate').checked = !!(r.gate || r.shared); $('#lv-shared').checked = !!r.shared;
   const open = !!r.openAt;
-  $('#lv-open').textContent = !has ? 'Choose a class to open Listening' : open ? (r.shared ? 'Play the recordings again' : 'Listening is open for ' + c) : (r.shared ? 'Open Listening for ' + c + ' and play the recordings' : 'Open Listening for ' + c);
+  $('#lv-open').textContent = !has ? 'Choose a class to open Listening' : open ? (r.shared ? 'Play the recordings again' : 'Listening is open for ' + c) : (r.shared ? '▶ Start Listening for ' + c : 'Open Listening for ' + c);
   $('#lv-open').disabled = !has || LIVE.busy || (open && !r.shared);
   $('#lv-close').hidden = !open;
   if (open) liveStatus('Listening opened at ' + fmtDate(new Date(r.openAt).getTime() - LIVE.off).slice(6) + (r.openedBy ? ' by ' + r.openedBy : '') + '.', 'ok');
-  else if (!LIVE.busy) liveStatus(r.gate || r.shared ? 'Students who finish the parts before Listening wait for you.' : '', '');
+  else if (!LIVE.busy) liveStatus(r.shared ? 'No clock is running. It starts with the recording, when you press Start.' : r.gate ? 'Students who finish the parts before Listening wait for you.' : '', '');
   livePlayer();
 }
 async function liveSaveCfg(e) {
@@ -1965,12 +1965,13 @@ async function liveOpen() {
   const c = LIVE.code, r = LIVE.cfg[c] || {}; if (!c) return;
   if (r.openAt && r.shared) { livePlay(0); return; }
   const waiting = LIVE.rows.filter(x => x.stage === 'wait').length, before = LIVE.rows.filter(x => x.stage !== 'submitted' && x.stage !== 'wait' && x.skill !== 'listening').length;
-  const ok = await ask(`Open Listening for ${c} now? ${waiting} student(s) are waiting and move on within about 10 seconds${before ? '; ' + before + ' still working on earlier parts will start Listening when they finish them, with the clock already running' : ''}.${r.shared ? ' Then press play here to start the recordings on the classroom speakers.' : ''}`, 'Open Listening');
+  const ok = await ask(`Open Listening for ${c} now? ${waiting} student(s) are waiting and move on within about 10 seconds${r.shared ? '; the recording and their clock start together ' + GD_LEAD / 1000 + ' seconds after you press the button' : ''}${before ? '; ' + before + ' still working on earlier parts will start Listening when they finish them, with the clock already running' : ''}.`, r.shared ? 'Start Listening' : 'Open Listening');
   if (!ok) return;
+  if (r.shared) { LIVE.busy = true; liveFillCtl(); liveStatus('Loading the recording…', ''); if (!(await gdReady(liveParts()[0]))) { LIVE.busy = false; liveFillCtl(); liveStatus(GD.why, 'err'); return; } }
   LIVE.busy = true; liveStatus('Opening…', '');
   try { const j = await api('listen_open', { code: c }); if (!j.ok) throw new Error(j.error); LIVE.cfg = j.cfg || LIVE.cfg; const t = new Date(j.now).getTime(); if (!isNaN(t)) LIVE.off = t - Date.now(); }
   catch (err) { LIVE.busy = false; liveStatus('Could not open: ' + (err.message || 'error'), 'err'); liveFillCtl(); return; }
-  LIVE.busy = false; liveFillCtl(); liveLoad();
+  LIVE.busy = false; if (r.shared) gdCountdown(); liveFillCtl(); liveLoad();
 }
 async function liveClose() {
   const c = LIVE.code; if (!c) return;
@@ -1991,7 +1992,7 @@ function livePlayer() {
     box.dataset.ready = '1';
     box.innerHTML = `<div class="row"><b>Classroom audio</b><span class="sub" id="lv-pl-st" style="margin:0"></span></div>
       <div class="row" style="margin-top:8px" id="lv-pl-btns"></div><div class="track"><i id="lv-pl-fill"></i></div>
-      <p class="sub" style="margin:8px 0 0;font-size:13px">Students' clocks run from the moment you opened Listening, so start the recording straight away. Pausing here does not stop their clocks.</p>`;
+      <p class="sub" style="margin:8px 0 0;font-size:13px">The recording starts by itself, at the same moment as the students' clocks; the next parts follow. Pausing here does not stop their clocks.</p>`;
   }
   $('#lv-pl-btns').innerHTML = LIVE.list.map((p, i) => `<button class="btn ${i === LIVE.ai ? '' : 'ghost '}sm" data-lv-play="${i}">${LIVE.ai === i && LIVE.au && !LIVE.au.paused ? '❚❚ ' : '▶ '}${esc(p.id)} · ${p.src.audioMin} min</button>`).join('');
   $$('#lv-pl-btns [data-lv-play]').forEach(b => b.addEventListener('click', () => { const i = +b.dataset.lvPlay; if (LIVE.ai === i && LIVE.au && !LIVE.au.paused) livePause(); else livePlay(i); }));
@@ -2000,16 +2001,16 @@ function livePlayer() {
 function livePlay(i) {
   const p = LIVE.list[i]; if (!p) return;
   if (LIVE.ai === i && LIVE.au) { LIVE.au.play().catch(() => {}); livePlayer(); return; }
-  livePause(); LIVE.ai = i; LIVE.au = new Audio(p.src.audio); LIVE.au.preload = 'auto';
+  livePause(); LIVE.ai = i; LIVE.au = gdTake(p.src.audio); LIVE.au.preload = 'auto';
   LIVE.au.addEventListener('timeupdate', liveTick);
   LIVE.au.addEventListener('ended', () => { const n = LIVE.ai + 1; if (LIVE.list[n]) setTimeout(() => livePlay(n), 4000); else { LIVE.au = null; livePlayer(); const s = $('#lv-pl-st'); if (s) s.textContent = 'All recordings have been played.'; } });
   LIVE.au.play().catch(() => { const s = $('#lv-pl-st'); if (s) s.textContent = 'The browser blocked the sound: press the part again.'; });
   livePlayer();
 }
-function livePause() { if (LIVE.au) { try { LIVE.au.pause(); } catch (e) {} } if ($('#lv-pl-btns')) livePlayer(); }
+function livePause() { clearInterval(GD.cdT); GD.cd = 0; if (LIVE.au) { try { LIVE.au.pause(); } catch (e) {} } if ($('#lv-pl-btns')) livePlayer(); }
 function liveTick() {
   const a = LIVE.au, s = $('#lv-pl-st'), f = $('#lv-pl-fill'); if (!s) return;
-  if (!a) { if (LIVE.ai < 0) s.textContent = 'Press ▶ on the first part to start.'; if (f) f.style.width = '0'; return; }
+  if (!a) { if (LIVE.ai < 0) s.textContent = GD.cd ? 'The recording and the students\' clocks start in ' + Math.max(1, Math.ceil((GD.cd - Date.now()) / 1000)) + ' s' : 'Press ▶ on the first part to start.'; if (f) f.style.width = '0'; return; }
   const p = LIVE.list[LIVE.ai]; s.textContent = `${p ? p.id : ''} · ${a.paused ? 'paused' : 'playing'} · ${mmss(a.currentTime || 0)} / ${mmss(a.duration || 0)}`;
   if (f) f.style.width = (a.duration ? a.currentTime / a.duration * 100 : 0) + '%';
 }
@@ -2181,6 +2182,21 @@ body.gd-on #gd-wm{display:block}
   while (d.firstChild) document.body.appendChild(d.firstChild); })();
 
 /* ---------- closing time ---------- */
+/* ---------- classroom recordings: the clock starts with the sound (teacher, 17/12/2026) ---------- */
+// Start = students are let in, then GD_LEAD ms later the recording and every clock of the class begin together. The sound is loaded before the class is let in.
+const GD_LEAD = 15000;
+async function gdReady(p) {   // called from the teacher's click: the browser then lets this sound play later by itself
+  if (!p) return false; const a = new Audio(p.src.audio); a.preload = 'auto'; a.volume = 0; GD.why = 'The recording did not load, so nothing has started and no clock is running. Check the internet and press the button again.';
+  const can = new Promise(r => { a.addEventListener('canplaythrough', () => r(true), { once: true }); a.addEventListener('error', () => r(false), { once: true }); setTimeout(() => r(a.readyState >= 3), 25000); });
+  const started = a.play().then(() => true, e => { if (e.name === 'NotAllowedError') GD.why = 'The browser blocked the sound, so nothing has started and no clock is running. Allow sound for this page and press the button again.'; return false; });
+  const ok = (await can) && (await Promise.race([started, new Promise(r => setTimeout(() => r(false), 8000))])); a.pause(); try { a.currentTime = 0; } catch (e) {} a.volume = 1; GD.au = ok ? { src: p.src.audio, a } : null; return ok;
+}
+function gdTake(src) { const g = GD.au; GD.au = null; return g && g.src === src ? g.a : new Audio(src); }
+function gdCountdown() {
+  const c = LIVE.code, at = new Date((LIVE.cfg[c] || {}).openAt).getTime() - LIVE.off + GD_LEAD; livePause(); LIVE.au = null; LIVE.ai = -1; LIVE.list = liveParts(); GD.cd = at;
+  GD.cdT = setInterval(() => { if (Date.now() >= at) livePlay(0); else liveTick(); }, 100);
+}
+
 /* ---------- several classes at the same time (teacher, 17/12/2026) ---------- */
 // every assigned class whose closing time has not passed is in the Class / ID list; when all are closed the last one stays (results and marks)
 function gdClasses() { const rows = (((SET || {}).assign || {}).rows) || [], open = rows.filter(r => { const d = gdDeadline(r.code); return !d || gdNow() < d; }).map(r => r.code); return open.length ? open : rows.slice(-1).map(r => r.code); }
