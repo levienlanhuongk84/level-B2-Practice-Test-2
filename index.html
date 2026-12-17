@@ -819,8 +819,8 @@ document.addEventListener('click', e => { const a = e.target.closest('[data-go]'
 
 /* ====================== SETTINGS ====================== */
 function applySettings() {
-  const latest = latestClass();   // students see ONLY the latest class code: the last row of Class assignments (teacher, 2026-10-28; was every assigned code since 2026-10-08)
-  if (window.lhAddClasses) window.lhAddClasses(latest ? [latest] : [], v => { try { const r = assignmentFor(v); return !!r && r !== 'closed' && r.code === latest; } catch (e) { return true; } });
+  const open_ = gdClasses();   // students see every assigned class that is still open (teacher, 2026-12-17: two classes at the same time)
+  if (window.lhAddClasses) window.lhAddClasses(open_, v => { try { const r = assignmentFor(v); return !!r && r !== 'closed' && open_.includes(r.code); } catch (e) { return true; } });
   const closed = !SET.open; $('#btn-start').disabled = closed;
   const note = $('#closed-note'); const msg = (closed ? 'The test is currently closed. ' : '') + (SET.message || '');
   note.hidden = !msg.trim(); note.textContent = msg.trim();
@@ -1508,7 +1508,7 @@ $('#btn-save-settings').addEventListener('click', () => saveSettings($('#s-statu
 function ensureAssignCard() {
   if ($('#admin-assign')) return false;
   const card = document.createElement('div'); card.className = 'card'; card.id = 'admin-assign';
-  card.innerHTML = `<h2>Class assignments</h2><p class="sub">A student whose <b>Class / ID</b> starts with a class code below (e.g. code CH35 → CH35-07) can take only the parts ticked for that class, with your minutes, in exam mode; each part closes when its time is up. A listening part is never shorter than its recording + 1 minute. With no class listed, every student chooses freely. Students see <b>only the latest class</b> in their Class / ID list: the last row below (a class you add or edit becomes the last row). Changes are saved automatically.</p>
+  card.innerHTML = `<h2>Class assignments</h2><p class="sub">A student whose <b>Class / ID</b> starts with a class code below (e.g. code CH35 → CH35-07) can take only the parts ticked for that class, with your minutes, in exam mode; each part closes when its time is up. A listening part is never shorter than its recording + 1 minute. With no class listed, every student chooses freely. Students see <b>every class that is still open</b> in their Class / ID list. Set when the link closes for each class: without a closing time students cannot start, and the answers open at that time. Changes are saved automatically.</p>
     <div id="as-live" class="note-box" style="margin:0 0 12px"></div>
     <div id="as-rows"></div>
     <div class="field" style="max-width:460px"><label for="as-others">Students whose Class / ID matches no code</label><select id="as-others" class="sel"><option value="full">Full choice — they pick skills and parts themselves</option><option value="closed">Closed — they cannot start</option></select></div>
@@ -1545,7 +1545,7 @@ function fillAssign() {
 // auto-save of class assignments + the list of saved class codes, new ones marked (teacher request 2026-10-14)
 let asTimer = null, asBusy = false, asAgain = false, asSeen = new Set(), asTouched = null;   // asTouched = the row the teacher changed last (2026-10-28)
 function latestClass() { const rows = (((SET || {}).assign || {}).rows) || []; return rows.length ? rows[rows.length - 1].code : ''; }
-function latestNote() { const l = latestClass(); return l ? ' Students now see only ' + l + ' (the latest) in the Class / ID list.' : ''; }
+function latestNote() { const l = latestClass(); return l ? ' Students now see: ' + gdClasses().join(', ') + '.' : ''; }
 function asMoveLatest() {   // after an auto-save the saved last row moves to the end on screen too; focus and caret stay where the teacher is typing
   const host = $('#as-rows'), row = asTouched; if (!host || !row || !host.contains(row) || host.lastElementChild === row || normCode($('.as-code', row).value) !== normCode(latestClass())) return;
   const a = document.activeElement, inRow = !!a && row.contains(a); let s = null, e = null; try { s = a.selectionStart; e = a.selectionEnd; } catch (x) {}
@@ -1564,8 +1564,8 @@ function assignHints() {
 function renderAssignLive() {
   const box = $('#as-live'); if (!box) return; const rows = ((SET.assign || {}).rows) || [];
   const latest = latestClass(); let marked = false;
-  $$('#as-rows .as-row').reverse().forEach(row => { const on = !marked && !!latest && normCode($('.as-code', row).value) === normCode(latest); row.classList.toggle('as-latest', on); marked = marked || on; });
-  box.innerHTML = rows.length ? `<b>Assigned classes (${rows.length})</b>: students see only <b>${esc(latest)}</b>, the latest class, in the Class / ID list.<ul style="margin:6px 0 0;padding-left:20px">${rows.map(r => `<li><b>${esc(r.code)}</b>${r.code === latest ? ' <span class="chip gd">Latest</span>' : ''}${asSeen.has(r.code) ? '' : ' <span class="chip">New</span>'} · ${Object.keys(r.parts || {}).map(id => esc(id) + ' ' + r.parts[id] + '′').join(' · ')}</li>`).join('')}</ul>`
+  $$('#as-rows .as-row').reverse().forEach(row => { const on = !marked && !!latest && normCode($('.as-code', row).value) === normCode(latest); row.classList.toggle('as-latest', false); marked = marked || on; });
+  box.innerHTML = rows.length ? `<b>Assigned classes (${rows.length})</b>: students see <b>${gdClasses().map(esc).join('</b> and <b>')}</b> in the Class / ID list.<ul style="margin:6px 0 0;padding-left:20px">${rows.map(r => `<li><b>${esc(r.code)}</b>${gdCloseChip(r)}${asSeen.has(r.code) ? '' : ' <span class="chip">New</span>'} · ${Object.keys(r.parts || {}).map(id => esc(id) + ' ' + r.parts[id] + '′').join(' · ')}</li>`).join('')}</ul>`
     : '<b>Assigned classes</b>: none yet. Every student chooses freely' + (((SET.assign || {}).others) === 'closed' ? ', except that unmatched codes are closed.' : '.');
 }
 function scheduleAssignSave() { assignHints(); if (!isAdmin()) return; clearTimeout(asTimer); asTimer = setTimeout(autoSaveAssign, 1000); }
@@ -1926,7 +1926,7 @@ function liveEnsureCard() {
     <div class="lv-sum" id="lv-sum"></div>
     <div class="lv-scroll"><table class="plan" id="lv-tbl"><thead><tr><th>#</th><th>Name</th><th>Class / ID</th><th>Now</th><th class="num">Time left</th><th class="num">Last signal</th></tr></thead><tbody></tbody></table></div>`;
   const first = $('#teacher-panel > .card'); if (first) first.after(card); else $('#teacher-panel').prepend(card);
-  $('#lv-code').addEventListener('change', () => { LIVE.code = $('#lv-code').value; liveFillCtl(); liveLoad(); });
+  $('#lv-code').addEventListener('change', () => { LIVE.code = $('#lv-code').value; store.set('gd-board', LIVE.code); liveFillCtl(); liveLoad(); });
   $('#lv-gate').addEventListener('change', liveSaveCfg); $('#lv-shared').addEventListener('change', liveSaveCfg);
   $('#lv-open').addEventListener('click', liveOpen); $('#lv-close').addEventListener('click', liveClose);
   $('#lv-refresh').addEventListener('click', liveLoad);
@@ -1935,7 +1935,7 @@ function liveEnsureCard() {
 function liveStatus(msg, kind) { const st = $('#lv-status'); if (!st) return; st.hidden = !msg; st.className = 'status' + (kind ? ' ' + kind : ''); st.lastElementChild.textContent = msg || ''; }
 function liveFillCodes() {
   const sel = $('#lv-code'); if (!sel) return; const codes = liveCodes();
-  if (LIVE.code === null) LIVE.code = (latestClass() || '').toUpperCase() || codes[codes.length - 1] || '';
+  if (LIVE.code === null) LIVE.code = gdBoard(codes);   // two open classes: each teacher chooses the class once, this device remembers it
   const opts = codes.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('') + `<option value="">All students (last 18 hours)</option>`;
   if (sel.dataset.opts !== opts) { sel.innerHTML = opts; sel.dataset.opts = opts; }
   sel.value = codes.includes(LIVE.code) ? LIVE.code : ''; LIVE.code = sel.value;
@@ -2181,6 +2181,18 @@ body.gd-on #gd-wm{display:block}
   while (d.firstChild) document.body.appendChild(d.firstChild); })();
 
 /* ---------- closing time ---------- */
+/* ---------- several classes at the same time (teacher, 17/12/2026) ---------- */
+// every assigned class whose closing time has not passed is in the Class / ID list; when all are closed the last one stays (results and marks)
+function gdClasses() { const rows = (((SET || {}).assign || {}).rows) || [], open = rows.filter(r => { const d = gdDeadline(r.code); return !d || gdNow() < d; }).map(r => r.code); return open.length ? open : rows.slice(-1).map(r => r.code); }
+const gdDay = t => new Date(t).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' });
+function gdCloseChip(r) { const d = gdDeadline(r.code); return !GD.cfg ? '' : !d ? ' <span class="chip bd">No closing time: students cannot start</span>' : gdNow() >= d ? ' <span class="chip mu">Closed ' + gdHm(d) + ' ' + gdDay(d) + '</span>' : ' <span class="chip gd">Open until ' + gdHm(d) + ' ' + gdDay(d) + '</span>'; }
+function gdBoard(codes) { const c = store.get('gd-board', ''), open = gdClasses().map(x => x.toUpperCase()); return codes.includes(c) && open.includes(c) ? c : open.length === 1 ? open[0] : ''; }
+function gdCloseFill() { $$('#as-rows .as-row').forEach(row => { const i = $('.as-close', row); if (!i || i.value || i === document.activeElement) return; const t = row.dataset.close ? new Date(row.dataset.close).getTime() : gdDeadline($('.as-code', row).value); if (t) i.value = new Date(t + 7 * 3600000).toISOString().slice(0, 16); }); }
+let gdShown = '';
+function gdLists() {   // the list follows the closing times; a list that has not changed is left alone
+  const k = gdClasses().join('|'); if (k === gdShown || S.status === 'running') return; gdShown = k;
+  if (typeof applySettings === 'function') applySettings(); else if (TAB === 'test' && S.status === 'idle' && $('#f-sid')) { fillClassSelect(); syncAssign(); }
+}
 async function gdCfg() {
   if (!GD.url) return false;
   try { const r = await fetch(GD.url + '?action=cfg&test=' + encodeURIComponent(CONFIG.TEST_ID) + '&_=' + Date.now()); const j = await r.json(); if (j.ok) { GD.cfg = j.codes || {}; GD.off = new Date(j.now).getTime() - Date.now(); return true; } if (/^not a guarded/.test(j.error || '')) { GD.cfg = {}; return true; } } catch (e) {}   // no class has a closing time yet
@@ -2285,7 +2297,7 @@ document.addEventListener('click', async e => {   // before the page's own Start
   const got = await gdCfg(); GD.busy = false;
   if (!got) { alert('Chưa kết nối được máy chủ. Kiểm tra mạng rồi bấm Start lại.'); return; }
   const dl = gdDeadline(sid);
-  if (!dl) { alert('Mã lớp này chưa được giao bài. Hãy chọn đúng mã lớp.'); return; }
+  if (!dl) { alert('Lớp ' + sid + ' chưa có giờ đóng bài nên chưa vào thi được. Báo giáo viên đặt giờ đóng trong Class assignments.'); return; }
   if (gdNow() >= dl) { alert('Bài thi của lớp ' + sid + ' đã khoá lúc ' + gdHm(dl) + '.'); gdNote(); return; }
   store.set('gd-vid', 'v' + rnd(10)); GD.ev = { copy: 0, paste: 0, away: 0, shot: 0 }; store.set('gd-ev', GD.ev); GD.evSent = '';
   if (await gdFace('login', { name, sid }) !== 'ok') return;
@@ -2477,17 +2489,28 @@ if (!FO_MOB && GD.url) {
     d.innerHTML = `<label>Students do this skill first<select class="sel as-first" style="display:block;width:100%;margin-top:4px"><option value="">Any order (students choose)</option>${SKILLS.map(k => `<option value="${k}">${PLAN[k].label} first, then any order</option>`).join('')}</select></label>`;
     $('.as-grid', row).after(d); const s = $('.as-first', row); s.value = (r && PLAN[r.first]) ? r.first : ''; s.disabled = row.classList.contains('as-locked'); fSync(row);
   };
+  // closing time of the class (Vietnam time); saved in the row as `close`, the server copies it to the closing times of the test
+  const cAdd = addAssignRow;
+  addAssignRow = function (r) {
+    cAdd(r); const row = $$('#as-rows .as-row').pop(); if (!row) return; row.dataset.close = (r && r.close) || '';
+    const d = document.createElement('div'); d.className = 'field'; d.style.cssText = 'margin:10px 0 0;max-width:460px';
+    d.innerHTML = '<label>Link closes at (Vietnam time)<input type="datetime-local" class="sel as-close" step="60" style="display:block;width:100%;margin-top:4px"></label>';
+    $('.as-first', row).closest('.field').after(d); $('.as-close', row).disabled = row.classList.contains('as-locked'); gdCloseFill();
+  };
   assignHints = function () { $$('#as-rows .as-row').forEach(fSync); return fHints.apply(this, arguments); };
   collectAssign = function () {
     const out = fCollect.apply(this, arguments), els = $$('#as-rows .as-row');
-    out.rows.forEach(r => { const el = els.find(x => $('.as-code', x).value.trim() === r.code), s = el && $('.as-first', el); if (s && s.value && foOrder({ first: s.value, parts: r.parts })) r.first = s.value; });
+    out.rows.forEach(r => { const el = els.find(x => $('.as-code', x).value.trim() === r.code), s = el && $('.as-first', el); if (s && s.value && foOrder({ first: s.value, parts: r.parts })) r.first = s.value; const c = el && $('.as-close', el), z = !c ? '' : el.classList.contains('as-locked') ? el.dataset.close : c.value ? new Date(c.value + ':00+07:00').toISOString().slice(0, 19) + 'Z' : ''; if (z) r.close = z; });
     return out;
   };
+  const cAuto = autoSaveAssign, cSave = saveSettings, cAfter = async () => { if (await gdCfg()) { applySettings(); renderAssignLive(); } };
+  autoSaveAssign = async function () { const r = await cAuto.apply(this, arguments); await cAfter(); return r; };
+  saveSettings = async function () { const r = await cSave.apply(this, arguments); await cAfter(); return r; };
   renderAssignLive = function () { fLive.apply(this, arguments); const rows = ((SET.assign || {}).rows) || []; $$('#as-live li').forEach((li, i) => { if (rows[i]) li.append(' · ' + (foOrder(rows[i]) ? PLAN[rows[i].first].label + ' first' : 'any order')); }); };
 }
 
 if (GD.url) {
-  gdCfg().then(() => { gdNote(); gdHold(); }); setInterval(gdCfg, 120000);
+  gdCfg().then(() => { gdNote(); gdHold(); gdLists(); if ($('#as-rows')) { gdCloseFill(); renderAssignLive(); } }); setInterval(() => gdCfg().then(gdLists), 120000);
   setInterval(() => {
     const on = gdOn(); document.body.classList.toggle('gd-on', on); if (on) gdMark(); else gdVeil(false);
     if (S.status === 'idle') gdNote(); gdRecs(); if (RECS.S3 && !S.recS3 && S.status === 'running') S.recS3 = 1; gdHold(); foTidy();
